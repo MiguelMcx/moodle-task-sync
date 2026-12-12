@@ -1,129 +1,270 @@
-# moodle-task-sync
+<div align="center">
 
-Saca tareas y fechas de entrega de tu Moodle con Playwright.
+# 📚 moodle-task-sync
 
-## Instalación (una vez)
+**Tus tareas, entregas y notas de Moodle, al día en Notion y resumidas en Telegram.**
 
-    python -m venv .venv
-    # Windows: .venv\Scripts\activate     Mac/Linux: source .venv/bin/activate
-    pip install -r requirements.txt
-    playwright install chromium
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Playwright](https://img.shields.io/badge/Playwright-Chromium-2EAD33)](https://playwright.dev/python/)
+[![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](#-servidor-con-docker)
+[![Notion](https://img.shields.io/badge/Notion-sync-000000?logo=notion&logoColor=white)](#-sincronizar-con-notion)
+[![Telegram](https://img.shields.io/badge/Telegram-resumen-26A5E4?logo=telegram&logoColor=white)](#-resumen-por-telegram)
+[![Licencia MIT](https://img.shields.io/badge/Licencia-MIT-yellow.svg)](LICENSE)
 
-## Configuración
+[Inicio rápido](#-inicio-rápido) ·
+[Comandos](#-comandos) ·
+[Notion](#-sincronizar-con-notion) ·
+[Telegram](#-resumen-por-telegram) ·
+[Docker](#-servidor-con-docker) ·
+[Privacidad](#-privacidad)
 
-Copia `.env.example` como `.env` y pon en `MOODLE_URL` la dirección del Moodle de tu centro
-(por ejemplo `https://moodle.ejemplo.org`). Es **obligatoria**: sin ella los scripts no arrancan.
+</div>
 
-## Uso
+---
 
-1. `python login.py`  → se abre tu Chrome (o Edge) normal, entras tú a mano con Google. Guarda la sesión.
-   (Se usa Chrome real porque Google bloquea el login en navegadores automatizados.)
-2. `python tareas.py` → lista tareas y crea `salida/tareas.json` y `salida/tareas.csv`.
+## ✨ Qué hace
 
-3. `python historial.py` → TODAS las tareas (pasadas incluidas), si están entregadas y la nota.
-   Crea `salida/historial.csv` y `.json`. Opciones: `--curso DAW`, `--sin-detalle` (más rápido),
-   `--debug` (guarda el HTML en `salida/debug/`; contiene tus datos, no lo compartas sin mirarlo).
+- **Historial completo** de tareas, pasadas y futuras, con estado de entrega, nota y comentarios.
+- **Próximas fechas** exportadas a CSV y JSON.
+- **Sincronización con Notion** sin pisar tus apuntes, con modo simulación.
+- **Resumen por Telegram**: vencidas sin entregar, próximas entregas y notas nuevas.
+- **Ejecución diaria** en tu PC o en un servidor con Docker, con aviso si la sesión caduca.
+- **Sin guardar tu contraseña**: entras tú a mano una vez y se reutiliza la sesión.
 
-Opciones de tareas.py: `--dias 120` (más futuro), `--pasadas 14` (incluye vencidas recientes).
+```mermaid
+flowchart LR
+    A["🔑 login.py<br/>entras tú a mano"] --> S[("Sesión guardada")]
+    S --> T["tareas.py<br/>próximas fechas"]
+    S --> H["historial.py<br/>entregas y notas"]
+    T --> C1["salida/tareas.csv · .json"]
+    H --> C2["salida/historial.csv · .json"]
+    C2 --> N["Notion"]
+    C2 --> G["Telegram"]
+```
 
-Si dice que la sesión caducó, repite el paso 1.
+## 🚀 Inicio rápido
 
-## Servidor con Docker (ejecución diaria)
+Necesitas **Python 3.10 o superior** y **Google Chrome o Microsoft Edge**.
 
-El login con Google es manual (necesita ventana), así que **se hace en tu PC** y el servidor solo
-reutiliza la sesión guardada.
+### 1. Instala
 
-1. En tu PC: `python login.py` (genera `sesion/estado.json`).
-2. En el servidor, clona el repositorio y copia estos archivos (nunca van al repositorio):
+```bash
+git clone https://github.com/MiguelMcx/moodle-task-sync.git
+cd moodle-task-sync
 
-       scp .env modulos.local.json usuario@servidor:/opt/moodle-task-sync/
-       scp sesion/estado.json sesion/notion.json sesion/telegram.json usuario@servidor:/opt/moodle-task-sync/sesion/
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+playwright install chromium
+```
 
-   (No copies `sesion/perfil_chrome`: es tu perfil de Chrome y no hace falta.)
-3. Construye y prueba una vez:
+### 2. Configura
 
-       cd /opt/moodle-task-sync
-       docker compose build
-       docker compose run --rm moodle python historial.py --simular-notion
-       docker compose run --rm moodle
+Copia `.env.example` como `.env` y pon la dirección del Moodle de tu centro:
 
-4. Programa la ejecución diaria con el cron del servidor (`crontab -e`):
+```ini
+MOODLE_URL=https://moodle.ejemplo.org
+```
 
-       # Todos los días a las 08:00: Moodle -> Notion -> Telegram
-       0 8 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle >> cron.log 2>&1
-       # Mantener viva la sesión de Moodle (cada 3 h) y avisar si caduca
-       0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
+> [!IMPORTANT]
+> `MOODLE_URL` es obligatoria: sin ella los scripts no arrancan.
 
-**Si la sesión caduca** te llega un aviso por Telegram (como mucho uno cada 12 h): repite
-`python login.py` en tu PC y vuelve a copiar `sesion/estado.json` al servidor.
+### 3. Inicia sesión y saca tus tareas
 
-La imagen no contiene secretos: `.env`, `sesion/` y `modulos.local.json` se montan al arrancar.
-Protege esa carpeta en el servidor: la sesión equivale a tener tu cuenta de Moodle abierta.
+```bash
+python login.py       # se abre tu Chrome o Edge y entras tú a mano
+python historial.py   # todas las tareas, entregas y notas
+```
 
-## Privacidad
+Se usa tu navegador real porque Google bloquea el login en navegadores automatizados. Si más adelante un script dice que la sesión caducó, repite `python login.py`.
 
-`sesion/estado.json` equivale a tu sesión iniciada: no lo compartas ni lo subas a GitHub
-(ya está en `.gitignore`). Tu contraseña nunca se guarda.
+## 🧰 Comandos
 
-## Notion (tu base "Tareas y entregas")
+| Comando | Qué hace | Genera |
+|---|---|---|
+| `python login.py` | Guarda tu sesión de Moodle | `sesion/estado.json` |
+| `python tareas.py` | Lista las fechas de los próximos 60 días | `salida/tareas.csv` y `.json` |
+| `python historial.py` | Todas las tareas, si están entregadas y la nota | `salida/historial.csv` y `.json` |
+| `python notion_sync.py` | Lleva el historial a tu base de Notion | — |
+| `python telegram_aviso.py` | Envía el resumen a tu móvil | — |
 
-Preparación, una vez:
+<details>
+<summary><b>Todas las opciones</b></summary>
 
-1. https://www.notion.so/profile/integrations → "Nueva integración" → copia el token.
-2. En Notion abre la página **IA y Big Data · Apuntes** → "•••" → "Conexiones" → añade tu
-   integración. (Así ve la base de Tareas y también la de Módulos.)
-3. En tu `.env`, pega el token en `NOTION_TOKEN` y el enlace de tu base en `NOTION_DATABASE`.
-4. Copia `modulos.json` como `modulos.local.json` y cambia los IDs de ejemplo por los de tus
-   páginas de Módulos (este archivo no se sube a git).
+<br/>
 
-Uso (primero siempre en simulación, para ver qué haría sin escribir nada):
+| Script | Opción | Efecto |
+|---|---|---|
+| `tareas.py` | `--dias 120` | Mira más días hacia delante |
+| | `--pasadas 14` | Incluye las vencidas en los últimos 14 días |
+| | `--telegram` | Avisa por Telegram si la sesión ha caducado |
+| `historial.py` | `--curso DAW` | Solo los cursos cuyo nombre contenga ese texto |
+| | `--sin-detalle` | Más rápido: no abre cada tarea |
+| | `--notion` | Sincroniza con Notion al terminar |
+| | `--simular-notion` | Muestra los cambios sin escribir en Notion |
+| | `--telegram` | Envía el resumen al terminar |
+| | `--debug` | Guarda el HTML en `salida/debug/` |
+| `notion_sync.py` | `--simular` | No escribe nada |
+| | `--no-crear` | Solo actualiza filas existentes |
+| `telegram_aviso.py` | `--obtener-chat` | Muestra tu chat ID |
+| | `--test` | Envía un mensaje de prueba |
+| | `--probar` | Muestra el resumen sin enviarlo |
+| | `--dias 7` | Ventana de próximas entregas (14 por defecto) |
+| | `--vencidas 10` | Ventana de vencidas (14 por defecto) |
 
-    python historial.py --curso "Big Data" --simular-notion
-    python historial.py --curso "Big Data" --notion
+> [!WARNING]
+> Los archivos de `--debug` contienen tus datos. No los compartas sin revisarlos.
 
-Qué hace con tu base:
+</details>
 
-- Empareja cada tarea de Moodle con una fila tuya por el enlace de Moodle que haya en
-  *Notas* o, si no, por el título. Si no encuentra ninguna, crea una fila nueva.
-- En filas existentes solo toca: **Entrega** (si cambió la fecha), **Estado** (lo sube a
-  Done si está entregada o calificada; nunca lo baja), **Módulo** (si estaba vacío) y un
-  bloque "— Moodle —" al final de **Notas** con cierre, estado de entrega, nota y enlace.
-  Tus textos y enlaces en Notas no se tocan. No cambia **Tipo**.
-- Si Moodle cierra a las 00:00, pone el día anterior (como ya lo tenías apuntado).
-- El **Módulo** se deduce por código (5071-5075), nombre o siglas (MIA, SAA, PIA, SBD, BDA).
-  Si un curso de Moodle no se reconoce, el script lo avisa; añade una palabra de su nombre
-  en `patrones` dentro de `modulos.local.json`.
+## 🗂 Sincronizar con Notion
 
-Opciones de `notion_sync.py`: `--simular`, `--no-crear` (solo actualiza filas existentes).
+### Tu base de datos
 
-## Telegram (resumen en tu móvil)
+Necesita estas columnas, con estos nombres y tipos:
 
-Preparación, una vez:
+| Columna | Tipo en Notion |
+|---|---|
+| `Tarea` | Título |
+| `Entrega` | Fecha |
+| `Estado` | Estado |
+| `Módulo` | Relación con tu base de Módulos |
+| `Tipo` | Selección |
+| `Notas` | Texto |
 
-1. En Telegram abre **@BotFather** → `/newbot` → pon nombre y usuario → copia el token.
+### Preparación (una vez)
+
+1. En [notion.so/profile/integrations](https://www.notion.so/profile/integrations), crea una integración y copia el token.
+2. En Notion, abre la página que contiene tus bases de Tareas y de Módulos → **•••** → **Conexiones** → añade la integración.
+3. En `.env`, pon el token en `NOTION_TOKEN` y el enlace de tu base de tareas en `NOTION_DATABASE`.
+4. Copia `modulos.json` como `modulos.local.json` y cambia los IDs de ejemplo por los de tus páginas de Módulos.
+
+### Uso
+
+Simula primero para ver qué cambiaría:
+
+```bash
+python historial.py --curso "Big Data" --simular-notion
+python historial.py --curso "Big Data" --notion
+```
+
+### Qué toca y qué no
+
+Cada tarea de Moodle se empareja con una fila por el enlace que haya en `Notas` o, si no, por el título. Si no hay ninguna, se crea una nueva.
+
+| Columna | En filas que ya existen |
+|---|---|
+| `Entrega` | Se actualiza si cambió la fecha |
+| `Estado` | Pasa a *Done* si está entregada o calificada; nunca retrocede |
+| `Módulo` | Solo se rellena si estaba vacío |
+| `Notas` | Se añade o renueva el bloque `— Moodle —` al final |
+| `Tarea`, `Tipo` | No se tocan |
+
+> [!IMPORTANT]
+> Escribe tus apuntes **por encima** del bloque `— Moodle —`. Todo lo que quede debajo se sustituye en la siguiente sincronización.
+
+- Si Moodle cierra a las 00:00, la entrega se apunta el día anterior.
+- El módulo se deduce por `codigo`, `nombre` o `alias` de `modulos.local.json`. Si un curso no se reconoce, el script te avisa: añade una palabra de su nombre en `patrones`.
+
+## 📲 Resumen por Telegram
+
+Así se ve (datos de ejemplo):
+
+> 📚 **Moodle · 12 ene**
+>
+> ⚠️ **Vencidas sin entregar**<br/>
+> • **Práctica 3: MapReduce** [SBD] — venció ayer (dom 11 ene 23:59)
+>
+> ⏰ **Próximos 14 días**<br/>
+> • **Proyecto: chatbot** [PIA] — en 4 días (vie 16 ene 23:59)
+>
+> 🆕 **Notas nuevas**<br/>
+> • Práctica 2: HDFS [SBD]: **8,50** (rango 0–10)
+
+### Preparación (una vez)
+
+1. En Telegram, abre **@BotFather** → `/newbot` y copia el token.
 2. Abre tu bot nuevo y pulsa **Iniciar** (o escribe `/start`).
-3. Pega el token en `.env` (`TELEGRAM_TOKEN=`) y ejecuta `python telegram_aviso.py --obtener-chat`.
-   Copia el número que sale en `.env` como `TELEGRAM_CHAT_ID=`.
+3. Pon el token en `TELEGRAM_TOKEN` dentro de `.env` y ejecuta `python telegram_aviso.py --obtener-chat`.
+4. Copia el número que sale en `TELEGRAM_CHAT_ID`.
 
-Uso:
+### Uso
 
-    python telegram_aviso.py --probar        # ver el mensaje sin enviarlo
-    python historial.py --curso "Big Data" --notion --telegram   # todo seguido
+```bash
+python telegram_aviso.py --probar                            # ver sin enviar
+python historial.py --curso "Big Data" --notion --telegram   # todo seguido
+```
 
-El mensaje incluye: vencidas sin entregar (últimos 14 días), próximas (14 días) y notas
-nuevas desde la última vez (la primera vez no avisa de notas, solo las memoriza).
-Opciones: `--dias 7`, `--vencidas 10`.
+La primera vez no avisa de notas nuevas: solo las memoriza.
 
-### Automático cada día
+## ⏱ Automatizar cada día
 
-- Windows: "Programador de tareas" → tarea diaria → programa
-  `C:\ruta\moodle-tareas\.venv\Scripts\python.exe`, argumentos
-  `historial.py --curso "Big Data" --notion --telegram`, "Iniciar en" la carpeta del proyecto.
-- Mac/Linux: `crontab -e` y añade
-  `0 8 * * * cd /ruta/moodle-tareas && .venv/bin/python historial.py --curso "Big Data" --notion --telegram`
+### En tu PC
 
-Cuando la sesión de Moodle caduque, el script avisará y habrá que repetir `python login.py`.
+**Windows** — Programador de tareas → tarea diaria:
 
-## Licencia
+| Campo | Valor |
+|---|---|
+| Programa | `C:\ruta\moodle-task-sync\.venv\Scripts\python.exe` |
+| Argumentos | `historial.py --notion --telegram` |
+| Iniciar en | La carpeta del proyecto |
 
-[MIT](LICENSE)
+**Mac / Linux** — `crontab -e`:
+
+```cron
+0 8 * * * cd /ruta/moodle-task-sync && .venv/bin/python historial.py --notion --telegram
+```
+
+### 🐳 Servidor con Docker
+
+El login con Google necesita ventana, así que **se hace en tu PC** y el servidor reutiliza la sesión.
+
+**1. En tu PC**, genera la sesión:
+
+```bash
+python login.py
+```
+
+**2. En el servidor**, clona el repositorio. Después copia desde tu PC los archivos privados:
+
+```bash
+scp .env modulos.local.json usuario@servidor:/opt/moodle-task-sync/
+scp sesion/estado.json usuario@servidor:/opt/moodle-task-sync/sesion/
+# Si ya has usado Notion y Telegram, copia también su memoria:
+scp sesion/notion.json sesion/telegram.json usuario@servidor:/opt/moodle-task-sync/sesion/
+```
+
+No copies `sesion/perfil_chrome`: es tu perfil del navegador y no hace falta.
+
+**3. Construye y prueba** en el servidor:
+
+```bash
+cd /opt/moodle-task-sync
+docker compose build
+docker compose run --rm moodle python historial.py --simular-notion
+docker compose run --rm moodle
+```
+
+**4. Prográmalo** con `crontab -e`:
+
+```cron
+# Cada día a las 08:00: Moodle -> Notion -> Telegram
+0 8 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle >> cron.log 2>&1
+# Cada 3 h: mantiene viva la sesión y avisa si caduca
+0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
+```
+
+Si la sesión caduca recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/estado.json`.
+
+## 🔒 Privacidad
+
+> [!CAUTION]
+> `sesion/estado.json` equivale a tener tu cuenta de Moodle abierta. No lo compartas ni lo subas a GitHub.
+
+- Tu contraseña nunca se guarda.
+- `.env`, `sesion/`, `salida/` y `modulos.local.json` están en `.gitignore`.
+- La imagen de Docker no lleva secretos: se montan al arrancar. Protege esa carpeta en el servidor.
+
+## 📄 Licencia
+
+[MIT](LICENSE) © MiguelMcx
