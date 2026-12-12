@@ -98,7 +98,7 @@ Se usa tu navegador real porque Google bloquea el login en navegadores automatiz
 | `tareas.py` | `--dias 120` | Mira más días hacia delante |
 | | `--pasadas 14` | Incluye las vencidas en los últimos 14 días |
 | | `--telegram` | Avisa por Telegram si la sesión ha caducado |
-| `historial.py` | `--curso DAW` | Solo los cursos cuyo nombre contenga ese texto |
+| `historial.py` | `--curso Mates` | Solo los cursos cuyo nombre contenga ese texto |
 | | `--sin-detalle` | Más rápido: no abre cada tarea |
 | | `--notion` | Sincroniza con Notion al terminar |
 | | `--simular-notion` | Muestra los cambios sin escribir en Notion |
@@ -144,8 +144,8 @@ Necesita estas columnas, con estos nombres y tipos:
 Simula primero para ver qué cambiaría:
 
 ```bash
-python historial.py --curso "Big Data" --simular-notion
-python historial.py --curso "Big Data" --notion
+python historial.py --curso "Matemáticas" --simular-notion
+python historial.py --curso "Matemáticas" --notion
 ```
 
 ### Qué toca y qué no
@@ -173,13 +173,13 @@ Así se ve (datos de ejemplo):
 > 📚 **Moodle · 12 ene**
 >
 > ⚠️ **Vencidas sin entregar**<br/>
-> • **Práctica 3: MapReduce** [SBD] — venció ayer (dom 11 ene 23:59)
+> • **Ejercicios del tema 3** [MAT] — venció ayer (dom 11 ene 23:59)
 >
 > ⏰ **Próximos 14 días**<br/>
-> • **Proyecto: chatbot** [PIA] — en 4 días (vie 16 ene 23:59)
+> • **Proyecto final** [PRO] — en 4 días (vie 16 ene 23:59)
 >
 > 🆕 **Notas nuevas**<br/>
-> • Práctica 2: HDFS [SBD]: **8,50** (rango 0–10)
+> • Ejercicios del tema 2 [MAT]: **8,50** (rango 0–10)
 
 ### Preparación (una vez)
 
@@ -192,7 +192,7 @@ Así se ve (datos de ejemplo):
 
 ```bash
 python telegram_aviso.py --probar                            # ver sin enviar
-python historial.py --curso "Big Data" --notion --telegram   # todo seguido
+python historial.py --curso "Matemáticas" --notion --telegram   # todo seguido
 ```
 
 La primera vez no avisa de notas nuevas: solo las memoriza.

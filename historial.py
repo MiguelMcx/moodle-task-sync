@@ -2,7 +2,7 @@
 
 Uso:
     python historial.py                 # todos los cursos
-    python historial.py --curso DAW     # solo cursos cuyo nombre contenga "DAW"
+    python historial.py --curso Mates   # solo cursos cuyo nombre contenga "Mates"
     python historial.py --sin-detalle   # más rápido: no abre cada tarea una por una
     python historial.py --notion        # además, sube/actualiza todo en Notion (ver notion_sync.py)
     python historial.py --telegram      # además, te manda un resumen por Telegram

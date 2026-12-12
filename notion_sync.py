@@ -1,4 +1,4 @@
-"""Sincroniza salida/historial.json con TU base de datos de Notion "Tareas y entregas".
+"""Sincroniza salida/historial.json con TU base de datos de tareas de Notion.
 
 Respeta tu base tal como está:
   - Empareja cada tarea de Moodle con una fila existente (por el enlace de Moodle que
@@ -90,7 +90,7 @@ def parsear_fecha(texto: str) -> datetime | None:
 
 def dia_entrega(texto: str) -> str | None:
     """Día de entrega 'YYYY-MM-DD'. Si Moodle cierra a las 00:00, cuenta el día anterior
-    (así lo tienes tú apuntado: cierre 00:00 del 24/11 -> entrega el 23/11)."""
+    (un cierre el día 24 a las 00:00 es una entrega el día 23)."""
     d = parsear_fecha(texto)
     if not d:
         return None
@@ -119,7 +119,7 @@ class Notion:
                     msg = r.text
                 pistas = {401: "El token no es válido: revisa NOTION_TOKEN en .env.",
                           404: "Notion no encuentra la base de datos. Conecta tu integración a la página "
-                               "'IA y Big Data · Apuntes' (••• > Conexiones): así ve esta base y la de Módulos."}
+                               "que contiene tus bases de Tareas y Módulos (••• > Conexiones)."}
                 raise NotionError(f"Notion {r.status_code}: {msg}. {pistas.get(r.status_code, '')}".strip())
             return r.json()
         raise NotionError("Notion está limitando las peticiones; inténtalo más tarde.")
