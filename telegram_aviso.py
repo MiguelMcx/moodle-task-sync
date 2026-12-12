@@ -8,6 +8,7 @@ Configuración en .env:
     TELEGRAM_CHAT_ID=...   tu id de chat (se obtiene con: python telegram_aviso.py --obtener-chat)
 
 Uso:
+    python telegram_aviso.py --test           # manda un mensaje de prueba ("¡funciona!")
     python telegram_aviso.py --obtener-chat   # después de escribirle /start a tu bot
     python telegram_aviso.py --probar         # muestra el mensaje en pantalla sin enviarlo
     python telegram_aviso.py                  # envía
@@ -17,7 +18,9 @@ import argparse
 import html
 import json
 import os
+import re
 import sys
+import time
 from datetime import datetime, timedelta
 
 import requests
@@ -26,6 +29,8 @@ from moodle import AQUI, SALIDA
 from notion_sync import ZONA, buscar_modulo, cargar_env, cargar_modulos, cmid, parsear_fecha
 
 GUARDADO = AQUI / "sesion" / "telegram.json"
+AVISO = AQUI / "sesion" / "aviso_caducidad.txt"   # marca de cuándo avisamos de la sesión caducada
+ESPERA_AVISO = 12 * 3600                           # no repetir el aviso antes de 12 h
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 
@@ -96,21 +101,61 @@ def trocear(texto: str, limite: int = 3900) -> list[str]:
 def api(token: str, metodo: str, datos: dict | None = None) -> dict:
     r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", json=datos or {}, timeout=30)
     if not r.ok:
-        raise RuntimeError(f"Telegram {r.status_code}: {r.text[:200]}")
+        pista = " (Telegram no reconoce este token: copia uno nuevo de @BotFather)" if r.status_code in (401, 404) else ""
+        raise RuntimeError(f"Telegram {r.status_code}: {r.text[:200]}{pista}")
     return r.json()
+
+
+def limpiar_token(t: str) -> str:
+    return re.sub(r"^bot", "", (t or "").strip().strip("\"'"), flags=re.I)
+
+
+def enviar_texto(texto: str) -> bool:
+    """Manda un texto suelto. Nunca lanza excepciones (se usa para avisos de error)."""
+    cargar_env()
+    token, chat = limpiar_token(os.environ.get("TELEGRAM_TOKEN", "")), os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat:
+        return False
+    try:
+        api(token, "sendMessage", {"chat_id": chat, "text": texto})
+        return True
+    except (RuntimeError, requests.RequestException) as e:
+        print(f"No pude avisar por Telegram: {e}")
+        return False
+
+
+def avisar_caducada() -> None:
+    """Avisa de que la sesión de Moodle caducó (como mucho una vez cada 12 h)."""
+    if AVISO.exists() and time.time() - AVISO.stat().st_mtime < ESPERA_AVISO:
+        return
+    if enviar_texto("⚠️ La sesión de Moodle ha caducado.\nEn tu PC ejecuta  python login.py  y copia "
+                    "sesion/estado.json al servidor."):
+        AVISO.parent.mkdir(exist_ok=True)
+        AVISO.write_text(str(int(time.time())))
+
+
+def sesion_ok() -> None:
+    """La sesión funciona: se olvida el aviso para poder avisar la próxima vez que caduque."""
+    AVISO.unlink(missing_ok=True)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Resumen de Moodle por Telegram")
     ap.add_argument("--obtener-chat", action="store_true", help="muestra tu chat id (antes escribe /start al bot)")
+    ap.add_argument("--test", action="store_true", help="envía un mensaje de prueba para comprobar el bot")
     ap.add_argument("--probar", action="store_true", help="muestra el mensaje sin enviarlo")
     ap.add_argument("--dias", type=int, default=14, help="días hacia delante para 'próximas' (14)")
     ap.add_argument("--vencidas", type=int, default=14, help="días hacia atrás para 'vencidas sin entregar' (14)")
     a = ap.parse_args(argv)
     cargar_env()
-    token, chat = os.environ.get("TELEGRAM_TOKEN", ""), os.environ.get("TELEGRAM_CHAT_ID", "")
+    token, chat = limpiar_token(os.environ.get("TELEGRAM_TOKEN", "")), os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token:
         print("Falta TELEGRAM_TOKEN en .env (mira el README).")
+        return 1
+    if not re.fullmatch(r"\d{6,}:[A-Za-z0-9_-]{30,}", token):
+        print("El TELEGRAM_TOKEN de .env no tiene el formato correcto. Debe ser como "
+              "123456789:AAH... (cifras, dos puntos y unas 35 letras), sin comillas ni espacios.\n"
+              "Cópialo otra vez de @BotFather (/mybots > tu bot > API Token).")
         return 1
     try:
         if a.obtener_chat:
@@ -121,6 +166,13 @@ def main(argv=None) -> int:
                 return 1
             for cid, nombre in chats.items():
                 print(f"TELEGRAM_CHAT_ID={cid}   ({nombre})")
+            return 0
+        if a.test:
+            if not chat:
+                print("Falta TELEGRAM_CHAT_ID en .env. Ejecuta:  python telegram_aviso.py --obtener-chat")
+                return 1
+            api(token, "sendMessage", {"chat_id": chat, "text": "✅ ¡Funciona! Tu bot de Moodle ya puede avisarte."})
+            print("Mensaje de prueba enviado. Mira tu Telegram.")
             return 0
         origen = SALIDA / "historial.json"
         if not origen.exists():

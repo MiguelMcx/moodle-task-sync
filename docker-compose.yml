@@ -1,0 +1,13 @@
+services:
+  moodle:
+    build: .
+    image: moodle-task-sync
+    env_file: .env
+    environment:
+      TZ: Europe/Madrid
+    volumes:
+      - ./sesion:/app/sesion        # cookies de Moodle y memoria de Notion/Telegram (privado)
+      - ./salida:/app/salida        # historial.json / .csv
+      - ./modulos.local.json:/app/modulos.local.json:ro
+    init: true
+    restart: "no"

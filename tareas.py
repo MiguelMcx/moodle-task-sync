@@ -120,6 +120,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Tareas y fechas de Moodle")
     ap.add_argument("--dias", type=int, default=60, help="días hacia delante (por defecto 60)")
     ap.add_argument("--pasadas", type=int, default=0, help="incluir los últimos N días ya vencidos")
+    ap.add_argument("--telegram", action="store_true", help="avisar por Telegram si la sesión ha caducado")
     a = ap.parse_args()
 
     if not ESTADO.exists():
@@ -141,10 +142,16 @@ def main() -> int:
             filas = normalizar(pedir_eventos(contexto, sesskey, desde, hasta))
         except SesionCaducada:
             print("La sesión ha caducado. Vuelve a ejecutar:  python login.py")
+            if a.telegram:
+                import telegram_aviso
+                telegram_aviso.avisar_caducada()
             return 1
         finally:
             navegador.close()
 
+    if a.telegram:
+        import telegram_aviso
+        telegram_aviso.sesion_ok()
     guardar(filas)
     imprimir(filas)
     return 0

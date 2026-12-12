@@ -28,6 +28,38 @@ Opciones de tareas.py: `--dias 120` (más futuro), `--pasadas 14` (incluye venci
 
 Si dice que la sesión caducó, repite el paso 1.
 
+## Servidor con Docker (ejecución diaria)
+
+El login con Google es manual (necesita ventana), así que **se hace en tu PC** y el servidor solo
+reutiliza la sesión guardada.
+
+1. En tu PC: `python login.py` (genera `sesion/estado.json`).
+2. En el servidor, clona el repositorio y copia estos archivos (nunca van al repositorio):
+
+       scp .env modulos.local.json usuario@servidor:/opt/moodle-task-sync/
+       scp sesion/estado.json sesion/notion.json sesion/telegram.json usuario@servidor:/opt/moodle-task-sync/sesion/
+
+   (No copies `sesion/perfil_chrome`: es tu perfil de Chrome y no hace falta.)
+3. Construye y prueba una vez:
+
+       cd /opt/moodle-task-sync
+       docker compose build
+       docker compose run --rm moodle python historial.py --simular-notion
+       docker compose run --rm moodle
+
+4. Programa la ejecución diaria con el cron del servidor (`crontab -e`):
+
+       # Todos los días a las 08:00: Moodle -> Notion -> Telegram
+       0 8 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle >> cron.log 2>&1
+       # Mantener viva la sesión de Moodle (cada 3 h) y avisar si caduca
+       0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
+
+**Si la sesión caduca** te llega un aviso por Telegram (como mucho uno cada 12 h): repite
+`python login.py` en tu PC y vuelve a copiar `sesion/estado.json` al servidor.
+
+La imagen no contiene secretos: `.env`, `sesion/` y `modulos.local.json` se montan al arrancar.
+Protege esa carpeta en el servidor: la sesión equivale a tener tu cuenta de Moodle abierta.
+
 ## Privacidad
 
 `sesion/estado.json` equivale a tu sesión iniciada: no lo compartas ni lo subas a GitHub

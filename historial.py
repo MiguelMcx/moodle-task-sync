@@ -283,10 +283,16 @@ def main() -> int:
             filas = recoger(cli, cursos, detalle=not a.sin_detalle)
         except SesionCaducada:
             print("La sesión ha caducado. Vuelve a ejecutar:  python login.py")
+            if a.telegram:
+                import telegram_aviso
+                telegram_aviso.avisar_caducada()
             return 1
         finally:
             navegador.close()
 
+    if a.telegram:
+        import telegram_aviso
+        telegram_aviso.sesion_ok()
     guardar(filas)
     imprimir(filas)
     codigo = 0

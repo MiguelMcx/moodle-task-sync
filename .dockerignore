@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env
+.env.*
+sesion/
+salida/
+modulos.local.json
+__pycache__/
+.venv/
+*.md
+LICENSE
