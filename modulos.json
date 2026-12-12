@@ -1,0 +1,7 @@
+[
+  {"id": "00000000000000000000000000000001", "nombre": "Modelos de Inteligencia Artificial",   "codigo": "5071", "alias": ["MIA"],  "patrones": []},
+  {"id": "00000000000000000000000000000002", "nombre": "Sistemas de aprendizaje automático",   "codigo": "5072", "alias": ["SAA"],  "patrones": []},
+  {"id": "00000000000000000000000000000003", "nombre": "Programación de Inteligencia Artificial", "codigo": "5073", "alias": ["PIA"], "patrones": []},
+  {"id": "00000000000000000000000000000004", "nombre": "Sistemas de Big Data",                 "codigo": "5074", "alias": ["SBD"],  "patrones": []},
+  {"id": "00000000000000000000000000000005", "nombre": "Big Data aplicado",                    "codigo": "5075", "alias": ["BDA"],  "patrones": []}
+]

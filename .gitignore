@@ -1,0 +1,6 @@
+sesion/
+salida/
+__pycache__/
+.venv/
+.env
+modulos.local.json
