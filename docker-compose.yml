@@ -6,8 +6,8 @@ services:
     environment:
       TZ: Europe/Madrid
     volumes:
-      - ./sesion:/app/sesion        # cookies de Moodle y memoria de Notion/Telegram (privado)
-      - ./salida:/app/salida        # historial.json / .csv
-      - ./modulos.local.json:/app/modulos.local.json:ro
+      - ./sesion:/app/sesion:z      # cookies de Moodle y memoria de Notion/Telegram (privado)
+      - ./salida:/app/salida:z      # historial.json / .csv
+      - ./modulos.local.json:/app/modulos.local.json:ro,z
     init: true
     restart: "no"
