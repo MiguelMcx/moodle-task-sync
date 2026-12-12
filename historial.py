@@ -92,7 +92,7 @@ def parsear_notas(html: str) -> list[dict]:
         m = re.search(r"/mod/(\w+)/view\.php\?id=(\d+)", href)
         if not m and "total" not in nombre.lower():
             continue  # categorías y filas sin actividad
-        celda = lambda c: txt(tr.select_one(f"td.column-{c}"))
+        celda = lambda c: re.split(r"\s*Acciones\b", txt(tr.select_one(f"td.column-{c}")))[0].strip()
         items.append({
             "nombre": nombre,
             "tipo": m.group(1) if m else "total",
