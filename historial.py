@@ -21,8 +21,8 @@ import time
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
-from moodle import BASE_URL, ESTADO, SALIDA
-from tareas import SesionCaducada, llamar_servicio
+from moodle import BASE_URL, SALIDA, SesionCaducada, hay_credenciales, iniciar_sesion, nuevo_contexto
+from tareas import llamar_servicio
 
 PAUSA = 0.2  # segundos entre peticiones, por cortesía con el servidor
 NO_ENTREGADO = ("no enviado", "no entregado", "not submitted", "no submission", "borrador", "draft", "sin entrega")
@@ -260,19 +260,16 @@ def main() -> int:
     ap.add_argument("--debug", action="store_true", help="guardar el HTML de cada página en salida/debug")
     a = ap.parse_args()
 
-    if not ESTADO.exists():
+    if not hay_credenciales():
         print("No hay sesión guardada. Ejecuta primero:  python login.py")
         return 1
 
     with sync_playwright() as p:
         navegador = p.chromium.launch(headless=True)
-        contexto = navegador.new_context(storage_state=str(ESTADO))
+        contexto = nuevo_contexto(navegador)
         pagina = contexto.new_page()
         try:
-            pagina.goto(f"{BASE_URL}/my/", wait_until="domcontentloaded")
-            sesskey = pagina.evaluate("() => (window.M && M.cfg && M.cfg.sesskey) || null")
-            if "/login/" in pagina.url or not sesskey:
-                raise SesionCaducada()
+            sesskey = iniciar_sesion(contexto, pagina)
             cli = Cliente(contexto, a.debug)
             cursos = listar_cursos(cli, sesskey)
             if a.curso:
@@ -281,8 +278,8 @@ def main() -> int:
                 print("No encontré cursos.")
                 return 1
             filas = recoger(cli, cursos, detalle=not a.sin_detalle)
-        except SesionCaducada:
-            print("La sesión ha caducado. Vuelve a ejecutar:  python login.py")
+        except SesionCaducada as e:
+            print(f"La sesión ha caducado{f' ({e})' if str(e) else ''}. Vuelve a ejecutar:  python login.py")
             if a.telegram:
                 import telegram_aviso
                 telegram_aviso.avisar_caducada()

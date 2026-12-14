@@ -5,18 +5,23 @@ este script abre tu Chrome (o Edge) normal, con un perfil propio, y después se
 conecta a él solo para guardar las cookies. Tú entras a mano (Google, doble
 factor...). El script nunca ve tu contraseña.
 """
+import base64
+import json
 import os
+import re
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
 import time
 import urllib.request
+from datetime import datetime, timezone
 
 from playwright.sync_api import TimeoutError as PWTimeout
 from playwright.sync_api import sync_playwright
 
-from moodle import AQUI, BASE_URL, ESTADO
+from moodle import AQUI, BASE_URL, ESTADO, TOKEN, ws_llamar
 
 PERFIL = AQUI / "sesion" / "perfil_chrome"
 
@@ -64,6 +69,46 @@ def esperar_cdp(puerto: int, segundos: int = 30) -> bool:
         except Exception:
             time.sleep(0.5)
     return False
+
+
+def obtener_token_movil(contexto) -> dict | None:
+    """Pide un token permanente de Moodle Mobile aprovechando la sesión recién iniciada."""
+    passport = secrets.token_hex(8)
+    url = f"{BASE_URL}/admin/tool/mobile/launch.php?service=moodle_mobile_app&passport={passport}&urlscheme=moodlemobile"
+    destino = None
+    for _ in range(5):
+        r = contexto.request.get(url, max_redirects=0)
+        loc = r.headers.get("location", "")
+        if loc.startswith("moodlemobile://"):
+            destino = loc
+            break
+        if r.status in (301, 302, 303, 307, 308) and loc:
+            url = loc if loc.startswith("http") else f"{BASE_URL}{loc}"
+            continue
+        if r.ok:
+            m = re.search(r"moodlemobile://token=([A-Za-z0-9+/=_-]+)", r.text())
+            if m:
+                destino = f"moodlemobile://token={m.group(1)}"
+        break
+    if not destino or "token=" not in destino:
+        return None
+    b64 = destino.split("token=", 1)[1].split("&", 1)[0]
+    b64 += "=" * (-len(b64) % 4)
+    partes = base64.b64decode(b64).decode("utf-8").split(":::")
+    if len(partes) < 2 or not partes[1]:
+        return None
+    token = partes[1]
+    privatetoken = partes[2] if len(partes) > 2 else ""
+    info = ws_llamar(token, "core_webservice_get_site_info")
+    return {
+        "token": token,
+        "privatetoken": privatetoken,
+        "userid": info.get("userid"),
+        "username": info.get("username", ""),
+        "fullname": info.get("fullname", ""),
+        "sitename": info.get("sitename", ""),
+        "obtenido_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 def main() -> int:
@@ -117,10 +162,25 @@ def main() -> int:
                 os.chmod(ESTADO, 0o600)
             except OSError:
                 pass
+            token_info = None
+            try:
+                token_info = obtener_token_movil(contexto)
+            except Exception as e:
+                print(f"Aviso: no pude obtener el token móvil ({e})")
+            if token_info:
+                TOKEN.write_text(json.dumps(token_info, ensure_ascii=False, indent=2), encoding="utf-8")
+                try:
+                    os.chmod(TOKEN, 0o600)
+                except OSError:
+                    pass
             navegador.close()
     finally:
         proc.terminate()
     print(f"Sesión guardada en {ESTADO}")
+    if token_info:
+        print(f"Token móvil guardado en {TOKEN} (usuario: {token_info.get('fullname') or token_info.get('username')})")
+    else:
+        print("No se obtuvo token móvil; solo se guardó estado.json.")
     print("Ahora ejecuta:  python tareas.py")
     return 0
 

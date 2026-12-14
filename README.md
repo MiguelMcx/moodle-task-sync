@@ -82,7 +82,7 @@ Se usa tu navegador real porque Google bloquea el login en navegadores automatiz
 
 | Comando | Qué hace | Genera |
 |---|---|---|
-| `python login.py` | Guarda tu sesión de Moodle | `sesion/estado.json` |
+| `python login.py` | Guarda tu sesión de Moodle y un token de la app móvil | `sesion/estado.json`, `sesion/token.json` |
 | `python tareas.py` | Lista las fechas de los próximos 60 días | `salida/tareas.csv` y `.json` |
 | `python historial.py` | Todas las tareas, si están entregadas y la nota | `salida/historial.csv` y `.json` |
 | `python notion_sync.py` | Lleva el historial a tu base de Notion | — |
@@ -229,7 +229,7 @@ python login.py
 
 ```bash
 scp .env modulos.local.json usuario@servidor:/opt/moodle-task-sync/
-scp sesion/estado.json usuario@servidor:/opt/moodle-task-sync/sesion/
+scp sesion/estado.json sesion/token.json usuario@servidor:/opt/moodle-task-sync/sesion/
 # Si ya has usado Notion y Telegram, copia también su memoria:
 scp sesion/notion.json sesion/telegram.json usuario@servidor:/opt/moodle-task-sync/sesion/
 ```
@@ -254,12 +254,12 @@ docker compose run --rm moodle
 0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
 ```
 
-Si la sesión caduca recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/estado.json`.
+Si las cookies caducan, los scripts abren una sesión nueva solos con `sesion/token.json` (el mismo autologin que usa la app de Moodle) y guardan las cookies nuevas en `estado.json`. Solo si el token también deja de valer recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/estado.json` y `sesion/token.json`.
 
 ## 🔒 Privacidad
 
 > [!CAUTION]
-> `sesion/estado.json` equivale a tener tu cuenta de Moodle abierta. No lo compartas ni lo subas a GitHub.
+> `sesion/estado.json` y `sesion/token.json` equivalen a tener tu cuenta de Moodle abierta. No lo compartas ni lo subas a GitHub.
 
 - Tu contraseña nunca se guarda.
 - `.env`, `sesion/`, `salida/` y `modulos.local.json` están en `.gitignore`.

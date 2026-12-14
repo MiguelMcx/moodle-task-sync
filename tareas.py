@@ -15,16 +15,12 @@ from zoneinfo import ZoneInfo
 
 from playwright.sync_api import sync_playwright
 
-from moodle import BASE_URL, ESTADO, SALIDA
+from moodle import BASE_URL, SALIDA, SesionCaducada, hay_credenciales, iniciar_sesion, nuevo_contexto
 
 ZONA = ZoneInfo("Europe/Madrid")
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
 MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
 POR_PAGINA = 50
-
-
-class SesionCaducada(Exception):
-    pass
 
 
 def formatear(ts: int) -> str:
@@ -123,7 +119,7 @@ def main() -> int:
     ap.add_argument("--telegram", action="store_true", help="avisar por Telegram si la sesión ha caducado")
     a = ap.parse_args()
 
-    if not ESTADO.exists():
+    if not hay_credenciales():
         print("No hay sesión guardada. Ejecuta primero:  python login.py")
         return 1
 
@@ -132,16 +128,13 @@ def main() -> int:
 
     with sync_playwright() as p:
         navegador = p.chromium.launch(headless=True)
-        contexto = navegador.new_context(storage_state=str(ESTADO))
+        contexto = nuevo_contexto(navegador)
         pagina = contexto.new_page()
         try:
-            pagina.goto(f"{BASE_URL}/my/", wait_until="domcontentloaded")
-            sesskey = pagina.evaluate("() => (window.M && M.cfg && M.cfg.sesskey) || null")
-            if "/login/" in pagina.url or not sesskey:
-                raise SesionCaducada()
+            sesskey = iniciar_sesion(contexto, pagina)
             filas = normalizar(pedir_eventos(contexto, sesskey, desde, hasta))
-        except SesionCaducada:
-            print("La sesión ha caducado. Vuelve a ejecutar:  python login.py")
+        except SesionCaducada as e:
+            print(f"La sesión ha caducado{f' ({e})' if str(e) else ''}. Vuelve a ejecutar:  python login.py")
             if a.telegram:
                 import telegram_aviso
                 telegram_aviso.avisar_caducada()
