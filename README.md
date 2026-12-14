@@ -197,6 +197,19 @@ python historial.py --curso "Matemáticas" --notion --telegram   # todo seguido
 
 La primera vez no avisa de notas nuevas: solo las memoriza.
 
+### Comandos del bot
+
+`python telegram_bot.py` deja el bot escuchando y te responde (solo a tu chat) con datos de Moodle
+en directo, usando `sesion/token.json`:
+
+| Comando | Qué responde |
+|---|---|
+| `/tareasfalta` | Tareas sin entregar: pendientes y vencidas |
+| `/tareashechas` | Tareas entregadas, por módulo, con la nota si la hay |
+| `/examenes` | Cuestionarios que aún no han cerrado y eventos con «examen», «prueba», «test»… |
+
+Para ver una respuesta sin Telegram: `python telegram_bot.py --probar tareasfalta`.
+
 ## ⏱ Automatizar cada día
 
 ### En tu PC
@@ -252,6 +265,13 @@ docker compose run --rm moodle
 0 8 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle >> cron.log 2>&1
 # Cada 3 h: mantiene viva la sesión y avisa si caduca
 0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
+```
+
+**5. Bot de Telegram** (opcional), siempre encendido y se reinicia solo:
+
+```bash
+docker compose up -d bot
+docker compose logs -f bot
 ```
 
 Si las cookies caducan, los scripts abren una sesión nueva solos con `sesion/token.json` (el mismo autologin que usa la app de Moodle) y guardan las cookies nuevas en `estado.json`. Solo si el token también deja de valer recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/estado.json` y `sesion/token.json`.

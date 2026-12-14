@@ -11,3 +11,16 @@ services:
       - ./modulos.local.json:/app/modulos.local.json:ro,z
     init: true
     restart: "no"
+
+  # Bot de Telegram (/tareasfalta, /tareashechas, /examenes). Se queda encendido.
+  bot:
+    image: moodle-task-sync
+    env_file: .env
+    environment:
+      TZ: Europe/Madrid
+    volumes:
+      - ./sesion:/app/sesion:z
+      - ./modulos.local.json:/app/modulos.local.json:ro,z
+    command: ["python", "telegram_bot.py"]
+    init: true
+    restart: unless-stopped
