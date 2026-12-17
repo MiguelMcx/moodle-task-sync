@@ -3,224 +3,146 @@
 Uso:
     python historial.py                 # todos los cursos
     python historial.py --curso Mates   # solo cursos cuyo nombre contenga "Mates"
-    python historial.py --sin-detalle   # más rápido: no abre cada tarea una por una
     python historial.py --notion        # además, sube/actualiza todo en Notion (ver notion_sync.py)
     python historial.py --telegram      # además, te manda un resumen por Telegram
-    python historial.py --debug         # guarda el HTML de las páginas en salida/debug/
+    python historial.py --debug         # guarda las respuestas de Moodle en salida/debug/
 
-Lee el listado de Tareas de cada curso (todas, con o sin nota), el "Informe del
-calificador" (notas y comentarios) y la página de cada tarea (detalle de la entrega). Se basa en el HTML estándar de Moodle 4.x.
+Usa los servicios web de Moodle con el token de la app móvil (sesion/token.json, lo crea
+login.py): no necesita navegador ni cookies, así que no caduca a las pocas horas.
 """
 import argparse
 import csv
+import html
 import json
 import re
 import sys
-import time
+from datetime import datetime
 
-from bs4 import BeautifulSoup
-from playwright.sync_api import sync_playwright
+from moodle import SALIDA, TOKEN, SesionCaducada, credenciales, url_actividad, ws
+from tareas import ZONA
 
-from moodle import BASE_URL, SALIDA, SesionCaducada, hay_credenciales, iniciar_sesion, nuevo_contexto
-from tareas import llamar_servicio
-
-PAUSA = 0.2  # segundos entre peticiones, por cortesía con el servidor
-NO_ENTREGADO = ("no enviado", "no entregado", "not submitted", "no submission", "borrador", "draft", "sin entrega")
-
-
-def txt(el) -> str:
-    return " ".join(el.get_text(" ", strip=True).split()) if el else ""
-
-
-class Cliente:
-    def __init__(self, contexto, depurar: bool):
-        self.ctx = contexto
-        self.depurar = depurar
-        self.n = 0
-
-    def html(self, url: str, etiqueta: str) -> str:
-        time.sleep(PAUSA)
-        r = self.ctx.request.get(url)
-        if "/login/" in r.url:
-            raise SesionCaducada()
-        if not r.ok:
-            raise RuntimeError(f"HTTP {r.status} en {url}")
-        cuerpo = r.text()
-        if self.depurar:
-            carpeta = SALIDA / "debug"
-            carpeta.mkdir(parents=True, exist_ok=True)
-            self.n += 1
-            (carpeta / f"{self.n:03d}_{etiqueta}.html").write_text(cuerpo, encoding="utf-8")
-        return cuerpo
+DIAS_LARGOS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+                "octubre", "noviembre", "diciembre"]
+ESTADO_ENTREGA = {
+    "submitted": "Enviado para calificar",
+    "draft": "Borrador (no enviado)",
+    "reopened": "Reabierto",
+    "new": "Todavía no se han realizado envíos",
+}
+ESTADO_CALIFICACION = {"graded": "Calificado", "notgraded": "Sin calificar"}
 
 
-def listar_cursos(cli: Cliente, sesskey: str) -> list[dict]:
-    try:
-        data = llamar_servicio(
-            cli.ctx, sesskey, "core_course_get_enrolled_courses_by_timeline_classification",
-            {"classification": "all", "limit": 0, "offset": 0, "sort": "fullname"},
-        )
-        cursos = [{"id": int(c["id"]), "nombre": c["fullname"]} for c in data.get("courses", [])]
-        if cursos:
-            return cursos
-    except SesionCaducada:
-        raise
-    except Exception as e:  # pasamos al plan B
-        print(f"(aviso) lista de cursos por el servicio falló: {e}")
-    # Plan B: enlaces de la página de calificaciones
-    soup = BeautifulSoup(cli.html(f"{BASE_URL}/grade/report/overview/index.php", "overview"), "html.parser")
-    vistos, cursos = set(), []
-    for a in soup.select('a[href*="/grade/report/user/index.php?id="]'):
-        m = re.search(r"[?&]id=(\d+)", a["href"])
-        if m and int(m.group(1)) not in vistos:
-            vistos.add(int(m.group(1)))
-            cursos.append({"id": int(m.group(1)), "nombre": txt(a)})
-    return cursos
+def fecha_larga(ts: int | None) -> str:
+    """Mismo formato que la web de Moodle en español: 'martes, 20 de octubre de 2026, 23:59'."""
+    if not ts:
+        return ""
+    d = datetime.fromtimestamp(ts, ZONA)
+    return f"{DIAS_LARGOS[d.weekday()]}, {d.day} de {MESES_LARGOS[d.month - 1]} de {d.year}, {d:%H:%M}"
 
 
-def parsear_notas(html: str) -> list[dict]:
-    """Filas del informe del calificador de un curso."""
-    soup = BeautifulSoup(html, "html.parser")
+def limpio(texto) -> str:
+    """Quita etiquetas HTML y entidades (&ndash;, &nbsp;...) de lo que devuelve Moodle."""
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", str(texto or ""))).split())
+
+
+class Depurador:
+    def __init__(self, activo: bool):
+        self.activo, self.n = activo, 0
+
+    def __call__(self, etiqueta: str, datos) -> None:
+        if not self.activo:
+            return
+        carpeta = SALIDA / "debug"
+        carpeta.mkdir(parents=True, exist_ok=True)
+        self.n += 1
+        (carpeta / f"{self.n:03d}_{etiqueta}.json").write_text(json.dumps(datos, ensure_ascii=False, indent=2),
+                                                               encoding="utf-8")
+
+
+def listar_cursos(userid: int) -> list[dict]:
+    cursos = [{"id": int(c["id"]), "nombre": c["fullname"]}
+              for c in ws("core_enrol_get_users_courses", userid=userid)]
+    return sorted(cursos, key=lambda c: c["nombre"].lower())
+
+
+def notas_del_curso(curso_id: int, userid: int, depurar: Depurador) -> list[dict]:
+    """Filas del informe del calificador (notas, rango, porcentaje y comentario)."""
+    datos = ws("gradereport_user_get_grade_items", courseid=curso_id, userid=userid)
+    depurar(f"notas{curso_id}", datos)
     items = []
-    for tr in soup.select("table.user-grade tr"):
-        th = tr.select_one("th.column-itemname")
-        if not th:
-            continue
-        a = th.find("a", href=True)
-        nombre = txt(a) if a else txt(th)
-        href = a["href"] if a else ""
-        m = re.search(r"/mod/(\w+)/view\.php\?id=(\d+)", href)
-        if not m and "total" not in nombre.lower():
-            continue  # categorías y filas sin actividad
-        celda = lambda c: re.split(r"\s*Acciones\b", txt(tr.select_one(f"td.column-{c}")))[0].strip()
+    for g in (datos.get("usergrades") or [{}])[0].get("gradeitems", []):
+        tipo = g.get("itemtype")
+        if tipo not in ("mod", "course"):
+            continue  # categorías y elementos manuales
         items.append({
-            "nombre": nombre,
-            "tipo": m.group(1) if m else "total",
-            "url": href if m else "",
-            "nota": celda("grade"),
-            "rango": celda("range"),
-            "porcentaje": celda("percentage"),
-            "comentario": celda("feedback"),
+            "nombre": "Cálculo total Total del curso" if tipo == "course" else limpio(g.get("itemname")),
+            "tipo": g.get("itemmodule") if tipo == "mod" else "total",
+            "cmid": g.get("cmid"),
+            "url": url_actividad(g.get("itemmodule"), g.get("cmid")) if tipo == "mod" else "",
+            "nota": limpio(g.get("gradeformatted")) or "-",
+            "rango": limpio(g.get("rangeformatted")),
+            "porcentaje": limpio(g.get("percentageformatted")) or "-",
+            "comentario": limpio(g.get("feedback")),
         })
     return items
 
 
-def buscar(filas: dict, *claves: str) -> str:
-    for k, v in filas.items():
-        if any(c in k.lower() for c in claves):
-            return v
-    return ""
-
-
-def es_entregada(estado: str) -> bool:
-    bajo = estado.lower()
-    return bool(estado) and ("enviado" in bajo or "submitted" in bajo) and not any(x in bajo for x in NO_ENTREGADO)
-
-
-def cmid(url: str) -> str:
-    m = re.search(r"[?&]id=(\d+)", url)
-    return m.group(1) if m else ""
-
-
-def parsear_indice_tareas(html: str) -> list[dict]:
-    """Listado de TODAS las tareas del curso (/mod/assign/index.php), con o sin nota."""
-    soup = BeautifulSoup(html, "html.parser")
-    items = []
-    for tabla in soup.select("table.generaltable"):
-        cab = []
-        for tr in tabla.find_all("tr"):
-            celdas = tr.find_all(["th", "td"])
-            if tr.find("th") and not tr.find("a", href=re.compile(r"/mod/assign/view\.php")):
-                cab = [txt(c).lower() for c in celdas]
-                continue
-            a = tr.find("a", href=re.compile(r"/mod/assign/view\.php"))
-            if not a:
-                continue
-            valores = [txt(c) for c in celdas]
-            def col(*claves, excluir=()):
-                for i, h in enumerate(cab):
-                    if i < len(valores) and any(c in h for c in claves) and not any(x in h for x in excluir):
-                        return valores[i]
-                return ""
-            items.append({
-                "nombre": txt(a),
-                "tipo": "assign",
-                "url": a["href"],
-                "fecha_limite": col("fecha", "due"),
-                "estado_entrega": col("entrega", "submission", excluir=("fecha", "due")),
-                "nota": col("calificación", "grade"),
-            })
-    return items
-
-
-def parsear_entrega(html: str) -> dict:
-    soup = BeautifulSoup(html, "html.parser")
-    filas = {}
-    for tr in soup.select("table.generaltable tr"):
-        th, td = tr.find("th"), tr.find("td")
-        if th and td:
-            filas[txt(th)] = txt(td)
-    estado = buscar(filas, "estado de la entrega", "submission status")
-    fecha = buscar(filas, "fecha de entrega", "due date")
-    if not fecha:
-        m = re.search(r"(?:Entrega|Due):\s*(.+?)(?:\s+Apertura|\s+Opened|$)", txt(soup.select_one('[data-region="activity-dates"]')))
-        fecha = m.group(1) if m else ""
-    entregada = es_entregada(estado)
+def tarea(a: dict, depurar: Depurador) -> dict:
+    """Una tarea con el estado de tu entrega."""
+    s = ws("mod_assign_get_submission_status", assignid=a["id"])
+    depurar(f"tarea_{a['cmid']}", s)
+    intento = s.get("lastattempt") or {}
+    sub = intento.get("submission") or {}
+    estado = sub.get("status") or "new"
     return {
-        "fecha_limite": fecha,
-        "estado_entrega": estado,
-        "entregada": entregada,
-        "estado_calificacion": buscar(filas, "estado de la calificación", "grading status"),
-        "ultima_modificacion": buscar(filas, "última modificación", "last modified"),
-        "nota_en_tarea": next((v for k, v in filas.items() if k.strip().lower() in ("calificación", "grade")), ""),
+        "nombre": a["name"],
+        "tipo": "assign",
+        "url": url_actividad("assign", a["cmid"]),
+        "fecha_limite": fecha_larga(a.get("duedate")),
+        "estado_entrega": ESTADO_ENTREGA.get(estado, estado),
+        "entregada": estado == "submitted",
+        "estado_calificacion": ESTADO_CALIFICACION.get(intento.get("gradingstatus"), intento.get("gradingstatus") or ""),
+        "ultima_modificacion": fecha_larga(sub.get("timemodified")) if estado != "new" else "",
+        "nota": limpio((s.get("feedback") or {}).get("gradefordisplay")) or "-",
     }
 
 
-def recoger(cli: Cliente, cursos: list[dict], detalle: bool) -> list[dict]:
+def recoger(cursos: list[dict], userid: int, depurar: Depurador) -> list[dict]:
+    datos = ws("mod_assign_get_assignments", courseids=[c["id"] for c in cursos])
+    depurar("tareas", datos)
+    tareas_por_curso = {c["id"]: c.get("assignments", []) for c in datos.get("courses", [])}
     filas = []
     for c in cursos:
         print(f"> {c['nombre']}")
-        # 1) Todas las tareas del curso (con o sin nota)
+        por_cmid = {}
+        for a in tareas_por_curso.get(c["id"], []):
+            try:
+                por_cmid[a["cmid"]] = tarea(a, depurar)
+            except SesionCaducada:
+                raise
+            except Exception as e:
+                print(f"  (aviso) no pude leer '{a['name']}': {e}")
+        totales = []
         try:
-            indice = parsear_indice_tareas(cli.html(f"{BASE_URL}/mod/assign/index.php?id={c['id']}", f"tareas{c['id']}"))
+            notas = notas_del_curso(c["id"], userid, depurar)
         except SesionCaducada:
             raise
         except Exception as e:
-            print(f"  (aviso) no pude leer el listado de tareas: {e}")
-            indice = []
-        por_id = {}
-        for it in indice:
-            it["entregada"] = es_entregada(it["estado_entrega"])
-            por_id[cmid(it["url"])] = it
-        # 2) Notas, rango y comentarios del informe del calificador
-        totales = []
-        for g in parsear_notas(cli.html(f"{BASE_URL}/grade/report/user/index.php?id={c['id']}", f"notas{c['id']}")):
+            print(f"  (aviso) no pude leer las notas: {e}")
+            notas = []
+        for g in notas:
+            fila = {k: v for k, v in g.items() if k != "cmid"}
             if g["tipo"] == "total":
-                totales.append(g)
-            elif cmid(g["url"]) in por_id:
-                destino = por_id[cmid(g["url"])]
+                totales.append(fila)
+            elif g["cmid"] in por_cmid:
+                destino = por_cmid[g["cmid"]]
                 destino.update({k: g[k] for k in ("rango", "porcentaje", "comentario")})
-                if g["nota"] and g["nota"] != "-":
+                if g["nota"] != "-":
                     destino["nota"] = g["nota"]
             else:  # cuestionarios y otras actividades que no son tareas
-                por_id[cmid(g["url"]) or g["nombre"]] = g
-        # 3) Detalle de cada tarea (estado de calificación, última modificación...)
-        if detalle:
-            for it in por_id.values():
-                if it["tipo"] != "assign":
-                    continue
-                try:
-                    extra = parsear_entrega(cli.html(it["url"], f"tarea_{cmid(it['url'])}"))
-                    for k, v in extra.items():
-                        if v or k not in it:
-                            it[k] = v
-                    if (not it.get("nota") or it["nota"] == "-") and extra["nota_en_tarea"]:
-                        it["nota"] = extra["nota_en_tarea"]
-                except SesionCaducada:
-                    raise
-                except Exception as e:
-                    print(f"  (aviso) no pude leer '{it['nombre']}': {e}")
-        for it in list(por_id.values()) + totales:
+                por_cmid[g["cmid"] or g["nombre"]] = fila
+        for it in list(por_cmid.values()) + totales:
             filas.append({"curso": c["nombre"], **it})
     return filas
 
@@ -253,39 +175,32 @@ def imprimir(filas: list[dict]) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Historial de tareas, entregas y notas de Moodle")
     ap.add_argument("--curso", help="filtrar cursos por texto en el nombre")
-    ap.add_argument("--sin-detalle", action="store_true", help="no abrir cada tarea (más rápido; sigue mostrando entrega y nota)")
+    ap.add_argument("--sin-detalle", action="store_true", help=argparse.SUPPRESS)  # ya no hace falta; se acepta por compatibilidad
     ap.add_argument("--notion", action="store_true", help="al terminar, sincronizar con tu base de Notion")
     ap.add_argument("--simular-notion", action="store_true", help="como --notion pero sin escribir (solo muestra los cambios)")
     ap.add_argument("--telegram", action="store_true", help="al terminar, enviar un resumen por Telegram")
-    ap.add_argument("--debug", action="store_true", help="guardar el HTML de cada página en salida/debug")
+    ap.add_argument("--debug", action="store_true", help="guardar las respuestas de Moodle en salida/debug")
     a = ap.parse_args()
 
-    if not hay_credenciales():
-        print("No hay sesión guardada. Ejecuta primero:  python login.py")
+    if not TOKEN.exists():
+        print("No hay token guardado. Ejecuta primero:  python login.py")
         return 1
 
-    with sync_playwright() as p:
-        navegador = p.chromium.launch(headless=True)
-        contexto = nuevo_contexto(navegador)
-        pagina = contexto.new_page()
-        try:
-            sesskey = iniciar_sesion(contexto, pagina)
-            cli = Cliente(contexto, a.debug)
-            cursos = listar_cursos(cli, sesskey)
-            if a.curso:
-                cursos = [c for c in cursos if a.curso.lower() in c["nombre"].lower()]
-            if not cursos:
-                print("No encontré cursos.")
-                return 1
-            filas = recoger(cli, cursos, detalle=not a.sin_detalle)
-        except SesionCaducada as e:
-            print(f"La sesión ha caducado{f' ({e})' if str(e) else ''}. Vuelve a ejecutar:  python login.py")
-            if a.telegram:
-                import telegram_aviso
-                telegram_aviso.avisar_caducada()
+    try:
+        userid = credenciales()["userid"]
+        cursos = listar_cursos(userid)
+        if a.curso:
+            cursos = [c for c in cursos if a.curso.lower() in c["nombre"].lower()]
+        if not cursos:
+            print("No encontré cursos.")
             return 1
-        finally:
-            navegador.close()
+        filas = recoger(cursos, userid, Depurador(a.debug))
+    except SesionCaducada as e:
+        print(f"La sesión ha caducado ({e}). Vuelve a ejecutar:  python login.py")
+        if a.telegram:
+            import telegram_aviso
+            telegram_aviso.avisar_caducada()
+        return 1
 
     if a.telegram:
         import telegram_aviso

@@ -28,7 +28,7 @@
 - **Próximas fechas** exportadas a CSV y JSON.
 - **Sincronización con Notion** sin pisar tus apuntes, con modo simulación.
 - **Resumen por Telegram**: vencidas sin entregar, próximas entregas y notas nuevas.
-- **Ejecución diaria** en tu PC o en un servidor con Docker, con aviso si la sesión caduca.
+- **Ejecución diaria** en tu PC o en un servidor con Docker, con aviso si el token deja de valer.
 - **Sin guardar tu contraseña**: entras tú a mano una vez y se reutiliza la sesión.
 
 ```mermaid
@@ -76,7 +76,7 @@ python login.py       # se abre tu Chrome o Edge y entras tú a mano
 python historial.py   # todas las tareas, entregas y notas
 ```
 
-Se usa tu navegador real porque Google bloquea el login en navegadores automatizados. Si más adelante un script dice que la sesión caducó, repite `python login.py`.
+Se usa tu navegador real porque Google bloquea el login en navegadores automatizados. Además de las cookies, `login.py` guarda un token de la app móvil de Moodle (`sesion/token.json`): es lo que usan todos los demás scripts, sin navegador, y dura meses. Si un script dice que la sesión caducó, repite `python login.py`.
 
 ## 🧰 Comandos
 
@@ -97,13 +97,12 @@ Se usa tu navegador real porque Google bloquea el login en navegadores automatiz
 |---|---|---|
 | `tareas.py` | `--dias 120` | Mira más días hacia delante |
 | | `--pasadas 14` | Incluye las vencidas en los últimos 14 días |
-| | `--telegram` | Avisa por Telegram si la sesión ha caducado |
+| | `--telegram` | Avisa por Telegram si el token ha dejado de valer |
 | `historial.py` | `--curso Mates` | Solo los cursos cuyo nombre contenga ese texto |
-| | `--sin-detalle` | Más rápido: no abre cada tarea |
 | | `--notion` | Sincroniza con Notion al terminar |
 | | `--simular-notion` | Muestra los cambios sin escribir en Notion |
 | | `--telegram` | Envía el resumen al terminar |
-| | `--debug` | Guarda el HTML en `salida/debug/` |
+| | `--debug` | Guarda las respuestas de Moodle en `salida/debug/` |
 | `notion_sync.py` | `--simular` | No escribe nada |
 | | `--no-crear` | Solo actualiza filas existentes |
 | `telegram_aviso.py` | `--obtener-chat` | Muestra tu chat ID |
@@ -242,12 +241,12 @@ python login.py
 
 ```bash
 scp .env modulos.local.json usuario@servidor:/opt/moodle-task-sync/
-scp sesion/estado.json sesion/token.json usuario@servidor:/opt/moodle-task-sync/sesion/
+scp sesion/token.json usuario@servidor:/opt/moodle-task-sync/sesion/
 # Si ya has usado Notion y Telegram, copia también su memoria:
 scp sesion/notion.json sesion/telegram.json usuario@servidor:/opt/moodle-task-sync/sesion/
 ```
 
-No copies `sesion/perfil_chrome`: es tu perfil del navegador y no hace falta.
+Solo hace falta `token.json`: ni `estado.json` ni `sesion/perfil_chrome` (tu perfil del navegador).
 
 **3. Construye y prueba** en el servidor:
 
@@ -263,7 +262,7 @@ docker compose run --rm moodle
 ```cron
 # Cada día a las 08:00: Moodle -> Notion -> Telegram
 0 8 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle >> cron.log 2>&1
-# Cada 3 h: mantiene viva la sesión y avisa si caduca
+# Cada 3 h: tareas nuevas y aviso si el token deja de valer
 0 */3 * * * cd /opt/moodle-task-sync && docker compose run --rm moodle python tareas.py --telegram >> cron.log 2>&1
 ```
 
@@ -274,7 +273,7 @@ docker compose up -d bot
 docker compose logs -f bot
 ```
 
-Si las cookies caducan, los scripts abren una sesión nueva solos con `sesion/token.json` (el mismo autologin que usa la app de Moodle) y guardan las cookies nuevas en `estado.json`. Solo si el token también deja de valer recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/estado.json` y `sesion/token.json`.
+En el servidor todo va por los servicios web de Moodle con `sesion/token.json`, igual que la app móvil: no hay cookies que caduquen a las pocas horas ni navegador en la imagen. Si el token deja de valer (caduca a los meses, cierras sesión en todos los dispositivos o cambias la contraseña) recibes un aviso por Telegram (como mucho uno cada 12 h): repite `python login.py` en tu PC y vuelve a copiar `sesion/token.json`.
 
 ## 🔒 Privacidad
 

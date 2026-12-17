@@ -125,11 +125,11 @@ def enviar_texto(texto: str) -> bool:
 
 
 def avisar_caducada() -> None:
-    """Avisa de que la sesión de Moodle caducó (como mucho una vez cada 12 h)."""
+    """Avisa de que el token de Moodle dejó de valer (como mucho una vez cada 12 h)."""
     if AVISO.exists() and time.time() - AVISO.stat().st_mtime < ESPERA_AVISO:
         return
-    if enviar_texto("⚠️ La sesión de Moodle ha caducado.\nEn tu PC ejecuta  python login.py  y copia "
-                    "sesion/estado.json al servidor."):
+    if enviar_texto("⚠️ El token de Moodle ya no vale.\nEn tu PC ejecuta  python login.py  y copia "
+                    "sesion/token.json al servidor."):
         AVISO.parent.mkdir(exist_ok=True)
         AVISO.write_text(str(int(time.time())))
 

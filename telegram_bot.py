@@ -13,7 +13,6 @@ Uso:
 """
 import argparse
 import html
-import json
 import os
 import re
 import sys
@@ -22,7 +21,8 @@ from datetime import datetime, timedelta
 
 import requests
 
-from moodle import TOKEN, TokenInvalido, ws_llamar
+from moodle import SesionCaducada, TokenInvalido, ws_llamar
+from moodle import credenciales as credenciales_moodle
 from notion_sync import ZONA, cargar_env, cargar_modulos
 from telegram_aviso import MESES, api, corto, cuando, etiqueta, limpiar_token, trocear
 
@@ -33,9 +33,10 @@ EXAMEN = re.compile(r"\b(examen|exámenes|prueba|parcial|control|recuperaci[oó]
 # ---------- Moodle (Web Services con el token móvil) ----------
 
 def credenciales() -> dict:
-    if not TOKEN.exists():
-        raise TokenInvalido("no hay sesion/token.json")
-    return json.loads(TOKEN.read_text(encoding="utf-8"))
+    try:
+        return credenciales_moodle()
+    except SesionCaducada as e:
+        raise TokenInvalido(str(e))
 
 
 def cursos(t: str, userid: int) -> dict[int, str]:
@@ -187,6 +188,11 @@ def responder(comando: str) -> str:
 
 # ---------- Bucle de Telegram ----------
 
+def sin_token(texto, token: str) -> str:
+    """Los errores de requests incluyen la URL, que lleva el token del bot: nunca al log."""
+    return str(texto).replace(token, "<token>")
+
+
 def escuchar(token: str, chat: str) -> None:
     api(token, "setMyCommands", {"commands": [{"command": c, "description": d} for c, (_, d) in COMANDOS.items()]})
     print("Bot escuchando. Ctrl+C para salir.", flush=True)
@@ -198,7 +204,7 @@ def escuchar(token: str, chat: str) -> None:
             r.raise_for_status()
             updates = r.json().get("result", [])
         except requests.RequestException as e:
-            print(f"Error leyendo Telegram: {e}", flush=True)
+            print(f"Error leyendo Telegram: {sin_token(e, token)}", flush=True)
             time.sleep(10)
             continue
         for u in updates:
@@ -220,7 +226,7 @@ def escuchar(token: str, chat: str) -> None:
                     api(token, "sendMessage", {"chat_id": chat, "text": trozo, "parse_mode": "HTML",
                                                "disable_web_page_preview": True})
             except (RuntimeError, requests.RequestException) as e:
-                print(f"No pude responder: {e}", flush=True)
+                print(f"No pude responder: {sin_token(e, token)}", flush=True)
 
 
 def main(argv=None) -> int:

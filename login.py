@@ -180,8 +180,10 @@ def main() -> int:
     if token_info:
         print(f"Token móvil guardado en {TOKEN} (usuario: {token_info.get('fullname') or token_info.get('username')})")
     else:
-        print("No se obtuvo token móvil; solo se guardó estado.json.")
-    print("Ahora ejecuta:  python tareas.py")
+        print("ERROR: no se pudo obtener el token móvil, y los scripts lo necesitan. "
+              "Comprueba que entraste bien en Moodle y vuelve a ejecutar  python login.py")
+        return 1
+    print("Ahora ejecuta:  python tareas.py   (en el servidor copia sesion/token.json)")
     return 0
 
 

@@ -1,4 +1,4 @@
-"""Saca tus tareas y fechas de Moodle usando la sesión guardada por login.py.
+"""Saca tus tareas y fechas de Moodle con el token guardado por login.py (sesion/token.json).
 
 Uso:
     python tareas.py                # próximos 60 días
@@ -13,9 +13,7 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from playwright.sync_api import sync_playwright
-
-from moodle import BASE_URL, SALIDA, SesionCaducada, hay_credenciales, iniciar_sesion, nuevo_contexto
+from moodle import SALIDA, TOKEN, SesionCaducada, ws
 
 ZONA = ZoneInfo("Europe/Madrid")
 DIAS = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
@@ -28,26 +26,7 @@ def formatear(ts: int) -> str:
     return f"{DIAS[d.weekday()]} {d.day:02d} {MESES[d.month - 1]} {d.year} {d:%H:%M}"
 
 
-def llamar_servicio(contexto, sesskey: str, metodo: str, args: dict) -> dict:
-    """Llama al servicio interno de Moodle (el mismo que usa la web)."""
-    url = f"{BASE_URL}/lib/ajax/service.php?sesskey={sesskey}&info={metodo}"
-    r = contexto.request.post(
-        url,
-        data=json.dumps([{"index": 0, "methodname": metodo, "args": args}]),
-        headers={"Content-Type": "application/json"},
-    )
-    if not r.ok:
-        raise RuntimeError(f"HTTP {r.status} al llamar a {metodo}")
-    cuerpo = r.json()
-    if isinstance(cuerpo, list):
-        cuerpo = cuerpo[0]
-    if cuerpo.get("error"):
-        exc = cuerpo.get("exception", {})
-        raise RuntimeError(f"Moodle devolvió error en {metodo}: {exc.get('message', cuerpo)}")
-    return cuerpo["data"]
-
-
-def pedir_eventos(contexto, sesskey: str, desde: int, hasta: int) -> list[dict]:
+def pedir_eventos(desde: int, hasta: int) -> list[dict]:
     eventos, vistos, despues = [], set(), None
     for _ in range(40):  # tope de seguridad
         args = {
@@ -58,7 +37,7 @@ def pedir_eventos(contexto, sesskey: str, desde: int, hasta: int) -> list[dict]:
         }
         if despues:
             args["aftereventid"] = despues
-        data = llamar_servicio(contexto, sesskey, "core_calendar_get_action_events_by_timesort", args)
+        data = ws("core_calendar_get_action_events_by_timesort", **args)
         lote = data.get("events", [])
         for e in lote:
             if e["id"] not in vistos:
@@ -119,28 +98,20 @@ def main() -> int:
     ap.add_argument("--telegram", action="store_true", help="avisar por Telegram si la sesión ha caducado")
     a = ap.parse_args()
 
-    if not hay_credenciales():
-        print("No hay sesión guardada. Ejecuta primero:  python login.py")
+    if not TOKEN.exists():
+        print("No hay token guardado. Ejecuta primero:  python login.py")
         return 1
 
     ahora = int(time.time())
     desde, hasta = ahora - a.pasadas * 86400, ahora + a.dias * 86400
-
-    with sync_playwright() as p:
-        navegador = p.chromium.launch(headless=True)
-        contexto = nuevo_contexto(navegador)
-        pagina = contexto.new_page()
-        try:
-            sesskey = iniciar_sesion(contexto, pagina)
-            filas = normalizar(pedir_eventos(contexto, sesskey, desde, hasta))
-        except SesionCaducada as e:
-            print(f"La sesión ha caducado{f' ({e})' if str(e) else ''}. Vuelve a ejecutar:  python login.py")
-            if a.telegram:
-                import telegram_aviso
-                telegram_aviso.avisar_caducada()
-            return 1
-        finally:
-            navegador.close()
+    try:
+        filas = normalizar(pedir_eventos(desde, hasta))
+    except SesionCaducada as e:
+        print(f"La sesión ha caducado ({e}). Vuelve a ejecutar:  python login.py")
+        if a.telegram:
+            import telegram_aviso
+            telegram_aviso.avisar_caducada()
+        return 1
 
     if a.telegram:
         import telegram_aviso
